@@ -4,7 +4,7 @@ This is a terminal based, peer-to-peer Java demonstration of a four-player fog o
 
 ## Requirements and startup
 
-Install Java 17. Apache XML-RPC and its runtime jars are included under `lib/`; this project compiles directly with `javac` and does not require Maven. Compile with `./compile.ps1`, or run the tests with `./run-tests.ps1`. Each player runs a separate process and chooses a player number from 1 to 4. All four processes read the same `config.txt`, with one peer endpoint per line in player-number order. A bare host uses that player's default port (9001 through 9004); an explicit `host:port` or `http://host:port` is also accepted.
+Install Java 17. Apache XML-RPC and its runtime jars are included under `lib/`; this project compiles directly with `javac` and does not require Maven. On Windows, use `compile.ps1`, `run-tests.ps1`, and `run-four.ps1`. On macOS or Linux, run `bash compile.sh`, `bash run-tests.sh`, and `bash run-four.sh`. Each player runs a separate process and chooses a player number from 1 to 4. All four processes read the same `config.txt`, with one peer endpoint per line in player-number order. A bare host uses that player's default port (9001 through 9004); an explicit `host:port` or `http://host:port` is also accepted.
 
 For four local players, the included config uses `127.0.0.1` on all four lines. Run each process in a terminal:
 
@@ -15,10 +15,16 @@ java -cp "lib/*;target/classes" fogchess.Main 3 --verbose
 java -cp "lib/*;target/classes" fogchess.Main 4 --verbose
 ```
 
-Or launch four PowerShell terminals with:
+On Windows, launch four PowerShell terminals with:
 
 ```powershell
 ./run-four.ps1
+```
+
+On macOS or Linux, launch four terminals with:
+
+```sh
+bash run-four.sh
 ```
 
 Run the rule checks and a four-peer XML-RPC loopback integration check with `./run-tests.ps1`.
