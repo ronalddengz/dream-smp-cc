@@ -38,3 +38,59 @@ Add a placehold which generates a visibilty bitmap with depth 10, and queries al
 If all but one player is eliminated from the game, close all connections and end the game.
 
 There is a small helper which runs four terminals at same time.
+
+## Visibility Calculation
+
+We wish to calculate the visible tiles for player $k$ without revealing
+where any of the non-visible pieces are to player $k$, but also without
+revealing where player $k$'s pieces are to the other players. Let the
+game board consist of tiles $t_{ij}$, where $i$ and $j$ identify a row
+and column. For each player $k \in \{1,2,3,4\}$, define
+
+$$\mathrm{occ}_{k,ij} \in \{0,1\}$$
+
+to indicate whether Player $k$ has a piece on tile $t_{ij}$. Since at
+most one piece may occupy a tile at a time, the total occupancy of a
+tile is
+
+$$\mathrm{OCC}_{ij} = \sum_{k=1}^{4} \mathrm{occ}_{k,ij}.$$
+
+For each tile $t_{ij}$ on our chess board, let
+
+$$\mathrm{mov}_{k,ij} \in \{0,1\}$$
+
+indicate whether a tile is in Player $k$'s moveset—that is, if one of
+its pieces can reach it (ignoring pieces that may be blocking it) or if
+it is within their area of the board. We will also let
+
+$$v_{k,ij} \in \{0,1\}$$
+
+be whether tile $t_{ij}$ is visible to player $k$. The visibility
+calculation for pawns and kings is simple:
+
+$$v_{k,ij} = \mathrm{mov}_{k,ij}.$$
+
+For a piece of player $k$ on tile $t_{ab}$ looking toward tile $t_{ij}$
+along a ray, let the ordered set of intermediate tiles be
+$\{t_{c_1}, t_{c_2}, \ldots, t_{c_m}\}$. Define the blocking indicator:
+
+$$B_{k,ab \to ij} = 1 - \prod_{\ell=1}^{m}\bigl(1 - \mathrm{OCC}_{c_\ell}\bigr)$$
+
+This equals $0$ if every intermediate tile is empty (clear line of
+sight), and $1$ if any intermediate tile is occupied.
+
+We cannot simply run this calculation for tiles containing player $k$'s
+sliding pieces, as that would reveal that there is a sliding piece on
+that tile. So, the overall visibility calculation is:
+
+$$v_{k,ij} = 1 - \prod_{(a,b)} \left(1 - \mathrm{mov}_{k,ij} \cdot \mathrm{occ}_{k,ab} \cdot (1 - B_{k,ab \to ij})\right)$$
+
+For each tile $(a,b)$, the inner term
+$\mathrm{mov}_{k,ij} \cdot \mathrm{occ}_{k,ab} \cdot (1 - B_{k,ab \to ij})$
+equals $1$ only when all three conditions hold:
+
+- $\mathrm{mov}_{k,ij} = 1$: tile $t_{ij}$ is on a ray of some piece
+  type at $(a,b)$
+- $\mathrm{occ}_{k,ab} = 1$: player $k$ actually has a piece at
+  $(a,b)$
+- $B_{k,ab \to ij} = 0$: the path from $(a,b)$ to $(i,j)$ is unblocked
