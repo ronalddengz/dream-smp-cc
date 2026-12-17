@@ -1,39 +1,38 @@
-# DREAM SMP C: beginner prototype
+# Four-player Fog of War Chess
 
-This is a small Java console prototype of a four-player, fog-of-war chess-like
-game. It uses only the Java standard library.
+This is a terminal based, peer-to-peer Java demonstration of a four-player fog of war chess game. It uses a 10x10 board, a fixed four-player turn order, and XML-RPC over HTTP for peer messages.
 
-## Run it
+## Requirements and startup
 
-```text
-javac Main.java
-java Main
+Install Java 17. Apache XML-RPC and its runtime jars are included under `lib/`; this project compiles directly with `javac` and does not require Maven. Compile with `./compile.ps1`, or run the tests with `./run-tests.ps1`. Each player runs a separate process and chooses a player number from 1 to 4. All four processes read the same `config.txt`, with one peer endpoint per line in player-number order. A bare host uses that player's default port (9001 through 9004); an explicit `host:port` or `http://host:port` is also accepted.
+
+For four local players, the included config uses `127.0.0.1` on all four lines. Run each process in a terminal:
+
+```powershell
+java -cp "lib/*;target/classes" fogchess.Main 1 --verbose
+java -cp "lib/*;target/classes" fogchess.Main 2 --verbose
+java -cp "lib/*;target/classes" fogchess.Main 3 --verbose
+java -cp "lib/*;target/classes" fogchess.Main 4 --verbose
 ```
 
-Rows and columns are numbered `0` through `9`. On a turn, enter the starting
-row and column followed by the destination row and column, for example:
+Or launch four PowerShell terminals with:
 
-```text
-1 3 2 3
+```powershell
+./run-four.ps1
 ```
 
-Player 1 starts at the top of the board. Players 2, 3, and 4 start at the
-right, bottom, and left, respectively. Each player starts with four pawns and
-a back row containing two rooks, a king, and a queen. Pieces are displayed
-with ASCII codes: the player number followed by `P` (pawn), `R` (rook), `K`
-(king), or `Q` (queen), such as `1P` or `3Q`. `.` marks an empty visible
-square, and `?` marks a square the current player cannot see.
+Run the rule checks and a four-peer XML-RPC loopback integration check with `./run-tests.ps1`.
 
-## Prototype rules and limits
+The program starts its XML-RPC listener, retries connections to the other three configured players, then begins the fixed phase sequence. Enter moves with files `a` through `j` and ranks `1` through `10`, for example `d2-d3`. Pieces are displayed as player number plus initial (`1R`, `2P`); `..` is a visible empty square and `??` is hidden.
 
-- Pawns move one square forward, or capture one square diagonally forward.
-- Rooks move in straight lines; queens move in straight or diagonal lines;
-  kings move one square in any direction.
-- A piece cannot jump over another piece. Capturing a king ends the game.
-- Check, checkmate, pawn promotion, and other full chess rules are not
-  implemented.
-- The game runs locally in one terminal and rotates turns between players.
-  It does **not** implement peer-to-peer networking or secure multi-party
-  computation (SMPC). The hidden squares are only hidden in the displayed
-  board; this is not a privacy or security guarantee. A real SMPC/networked
-  version would need a separate protocol and authenticated communication.
+Use `--config path` to load a different shared peer file. Use `--verbose` (or `-v`) to print connection attempts, phase transitions, bitmap sizes, local state summaries, and board fingerprints.
+
+## Board and turn rules
+
+Each edge has a back rank centered on columns or rows 3 through 6, leaving three empty squares at each end. In order along each edge are rook, king, queen, rook, with one pawn in front of each. Player 1 starts at the bottom facing up, Player 2 at the left facing right, Player 3 at the top facing down, and Player 4 at the right facing left. Players take turns 1 through 4. After each move, players 1 through 4 calculate visibility in order. A king capture eliminates that player's remaining pieces; the eliminated process stays online and submits an empty visibility bitmap. Check, checkmate, castling, pawn double moves, en passant, and promotion are not implemented.
+
+Each piece can produce a 10x10 visibility bitmap. During a visibility phase, the active player sends its bitmap to the other peers; each peer returns its own pieces located in visible squares, and the active player builds its rendered board from those replies. At the start of every move phase, all four players print their current rendered view. Pawns see their forward square and both forward diagonals, including empty squares. Sliding pieces stop at the first occupied square. The optional depth parameter limits ray visibility; the prototype uses depth 10. If a live player has no legal moves, that move phase is automatically passed.
+
+## Security boundary
+
+BGW and Shamir Secret Sharing are not implemented. The visibility phase deliberately sends each raw bitmap to the other three peers as a placeholder, without security. A move phase does not send move coordinates. This keeps the requested message boundary but means each process has only a local working copy and cannot synchronize remote piece movement or captures; legality and future visibility can therefore diverge after a remote move. The peer protocol is a scaffold for replacing these plaintext placeholder calculations with SMPC.

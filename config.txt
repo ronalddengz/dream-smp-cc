@@ -1,0 +1,6 @@
+# One peer endpoint per player, in player-number order.
+# A bare host uses ports 9001, 9002, 9003, and 9004 respectively.
+127.0.0.1
+127.0.0.1
+127.0.0.1
+127.0.0.1
