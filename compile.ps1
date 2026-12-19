@@ -1,4 +1,5 @@
 $projectRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
+# Compile the raw Java 17 sources without a build-tool dependency.
 Push-Location -LiteralPath $projectRoot
 try {
     New-Item -ItemType Directory -Force -Path "target/classes" | Out-Null

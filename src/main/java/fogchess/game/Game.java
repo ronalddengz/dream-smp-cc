@@ -3,46 +3,47 @@ package fogchess.game;
 import fogchess.net.PeerNetwork;
 
 import java.util.Scanner;
-import java.util.Map;
 
+/** Owns one player's private pieces and the latest rendered view of the shared board. */
 public final class Game {
     public static final int VISIBILITY_DEPTH = 10;
 
     private final int player;
     private final GameState state;
     private final boolean verbose;
-    private final Board ownBoard = Board.initialPosition();
+    private final Board ownBoard;
     private Board visibleBoard = new Board();
     private boolean[][] localVisibility = new boolean[Board.SIZE][Board.SIZE];
     private PeerNetwork network;
 
+    /** Creates one player's state with only that player's pieces in its private board. */
     public Game(int player, GameState state, boolean verbose) {
         this.player = player;
         this.state = state;
         this.verbose = verbose;
+        this.ownBoard = Board.initialPositionFor(player);
     }
 
+    /** Supplies the network used to send private capture notices. */
     public void attachNetwork(PeerNetwork network) {
         this.network = network;
     }
 
-    public boolean[][] calculateVisibility() {
-        boolean[][] bitmap = ownBoard.visibilityFor(player, VISIBILITY_DEPTH);
-        log("Visibility calculation: depth=" + VISIBILITY_DEPTH + ", bits="
-                + countVisible(bitmap) + ", board=" + ownBoard.fingerprint());
-        return bitmap;
-    }
-
+    /** Initializes the first view from the publicly known starting position. */
     public void refreshLocalView() {
-        localVisibility = calculateVisibility();
-        visibleBoard = ownBoard.visibleCopy(localVisibility);
+        // The fixed starting position is public, so initialize an accurate view before the first turn.
+        Board initialBoard = Board.initialPosition();
+        localVisibility = initialBoard.visibilityFor(player, VISIBILITY_DEPTH);
+        visibleBoard = initialBoard.visibleCopy(localVisibility);
     }
 
+    /** Prints this process's current view at the beginning of a move phase. */
     public void printBoardAtMoveStart(GamePhase phase) {
         System.out.println("\n" + phase.description() + " — Player " + player + " view");
         System.out.println(visibleBoard.render(localVisibility));
     }
 
+    /** Prompts the active player, validates one move, updates local boards, and sends capture notices. */
     public void takeTurn(Scanner input) {
         System.out.println("Move format: a1-b2 (files a-j, ranks 1-10).");
         if (!hasLegalMove()) {
@@ -65,21 +66,23 @@ public final class Game {
                 }
                 Coordinate from = Coordinate.parse(coordinates[0]);
                 Coordinate to = Coordinate.parse(coordinates[1]);
-                Piece moving = ownBoard.pieceAt(from.row(), from.col());
+                Piece moving = visibleBoard.pieceAt(from.row(), from.col());
                 if (moving == null || moving.player() != player) {
                     throw new IllegalArgumentException("The source square does not contain one of your pieces.");
                 }
-                if (!moving.isLegalMove(ownBoard, from.row(), from.col(), to.row(), to.col())) {
+                if (!moving.isLegalMove(visibleBoard, from.row(), from.col(), to.row(), to.col())) {
                     throw new IllegalArgumentException("That piece cannot make this move on the local board.");
                 }
                 if (!localVisibility[to.row()][to.col()]) {
                     throw new IllegalArgumentException("The destination is not in your current visibility map.");
                 }
 
-                Piece captured = ownBoard.moveAndReturnCapture(from.row(), from.col(), to.row(), to.col());
+                Piece captured = visibleBoard.moveAndReturnCapture(from.row(), from.col(), to.row(), to.col());
+                if (!ownBoard.relocatePiece(moving.id(), to.row(), to.col())) {
+                    throw new IllegalStateException("Could not update the private piece board.");
+                }
                 if (captured != null) {
                     if (captured.isKing()) {
-                        ownBoard.removePlayer(captured.player());
                         state.eliminate(captured.player());
                     }
                     network.notifyPieceTaken(captured.player(), captured.id());
@@ -94,7 +97,8 @@ public final class Game {
         }
     }
 
-    public boolean receivePieceTaken(int captor, String pieceId) {
+    /** Applies a private capture notice that contains only this owner's piece ID. */
+    public boolean receivePieceTaken(String pieceId) {
         if (pieceId == null || !pieceId.startsWith("P" + player + "-")) {
             return false;
         }
@@ -103,63 +107,86 @@ public final class Game {
             // A repeated direct notice is harmless after a reply was lost.
             return true;
         }
+        visibleBoard.removePiece(pieceId);
         ownBoard.removePiece(pieceId);
         if (captured.isKing()) {
             ownBoard.removePlayer(player);
+            visibleBoard.removePlayer(player);
+            localVisibility = new boolean[Board.SIZE][Board.SIZE];
             state.eliminate(player);
         }
-        log("Received private capture notice from player " + captor + " for " + pieceId);
+        log("Received private capture notice for " + pieceId);
         return true;
     }
 
-    public String receiveVisibility(int round, int fromPlayer, String bitmap) {
-        state.recordVisibility(round, fromPlayer, bitmap);
-        if (GameState.isEmptyBitmap(bitmap)) {
-            ownBoard.removePlayer(fromPlayer);
+    /** Builds this owner's secret inputs for a visibility circuit. */
+    public int[] visibilityInput(int observer) {
+        if (observer < 1 || observer > 4) {
+            throw new IllegalArgumentException("There are exactly four players.");
         }
-        String response = ownBoard.describePiecesInVisibility(player, decodeBitmap(bitmap));
-        log("Received raw visibility bitmap from player " + fromPlayer + " for round " + round
-                + " (" + bitmap.chars().filter(character -> character == '1').count() + " visible cells)");
-        return response;
+        int tileCount = Board.SIZE * Board.SIZE;
+        int identityCount = PieceIdentity.values().length;
+        int baseLength = tileCount * (1 + identityCount);
+        int moveLength = observer == player ? tileCount * tileCount : 0;
+        int[] input = new int[baseLength + moveLength];
+        for (Board.LocatedPiece located : ownBoard.piecesFor(player)) {
+            int square = located.row() * Board.SIZE + located.col();
+            input[square] = 1;
+            int identity = PieceIdentity.fromId(located.piece().id()).slot();
+            input[tileCount + identity * tileCount + square] = 1;
+            if (observer == player) {
+                Board empty = new Board();
+                empty.placePiece(located.row(), located.col(), located.piece());
+                boolean[][] moves = located.piece().visibilityBitmap(empty,
+                        located.row(), located.col(), VISIBILITY_DEPTH);
+                int moveOffset = baseLength + square * tileCount;
+                for (int row = 0; row < Board.SIZE; row++) {
+                    for (int col = 0; col < Board.SIZE; col++) {
+                        if (moves[row][col]) input[moveOffset + row * Board.SIZE + col] = 1;
+                    }
+                }
+            }
+        }
+        return input;
     }
 
-    public void recordLocalVisibility(int round, boolean[][] visibility,
-                                     Map<Integer, String> returnedPieces) {
-        state.recordVisibility(round, player, visibility);
+    /** Stores the observer's reconstructed mask and rebuilds its rendered board from visible identities. */
+    public void recordLocalVisibility(VisibilityResult result) {
+        boolean[][] visibility = result.bitmap();
+        state.recordVisibility(player, visibility);
         if (GameState.isEmptyBitmap(GameState.encodeBitmap(visibility))) {
             ownBoard.removePlayer(player);
         }
         localVisibility = visibility;
         visibleBoard = new Board();
-        for (Board.LocatedPiece located : ownBoard.piecesFor(player)) {
-            if (visibility[located.row()][located.col()]) {
-                visibleBoard.placePiece(located.row(), located.col(), located.piece());
+        for (VisiblePiece visible : result.pieces()) {
+            if (!Board.inBounds(visible.row(), visible.col()) || !visibility[visible.row()][visible.col()]) {
+                throw new IllegalArgumentException("SMPC returned a piece outside the visibility map.");
             }
+            visibleBoard.placePiece(visible.row(), visible.col(),
+                    Board.pieceFromDescriptor(visible.player(), visible.id(), visible.initial()));
         }
-        for (Map.Entry<Integer, String> entry : returnedPieces.entrySet()) {
-            addReturnedPieces(entry.getKey(), entry.getValue(), visibility);
-        }
-        long returnedCount = returnedPieces.values().stream()
-                .filter(value -> value != null && !value.isEmpty())
-                .mapToLong(value -> value.split(";").length)
-                .sum();
-        log("Built rendered view from local pieces and " + returnedCount + " peer-reported pieces.");
+        log("Built rendered view from SMPC output containing " + result.pieces().size() + " visible pieces.");
     }
 
+    /** Returns the latest rendered view as terminal text. */
     public String renderCurrentView() {
         return visibleBoard.render(localVisibility);
     }
 
+    /** Returns the current game-state summary used by debug output. */
     public String debugState() {
         return state.debugSummary();
     }
 
+    /** Prints a debug message only when verbose output is enabled. */
     public void log(String message) {
         if (verbose) {
             System.out.println("[debug P" + player + "] " + message);
         }
     }
 
+    /** Finds an owned piece by stable ID on the private board. */
     private Piece findPiece(String id) {
         for (int row = 0; row < Board.SIZE; row++) {
             for (int col = 0; col < Board.SIZE; col++) {
@@ -170,19 +197,12 @@ public final class Game {
         return null;
     }
 
-    private int countVisible(boolean[][] visibility) {
-        int count = 0;
-        for (boolean[] row : visibility) {
-            for (boolean cell : row) if (cell) count++;
-        }
-        return count;
-    }
-
+    /** Checks whether any owned piece has a legal move on the visible board. */
     private boolean hasLegalMove() {
         for (Board.LocatedPiece located : ownBoard.piecesFor(player)) {
             for (int row = 0; row < Board.SIZE; row++) {
                 for (int col = 0; col < Board.SIZE; col++) {
-                    if (located.piece().isLegalMove(ownBoard, located.row(), located.col(), row, col)) {
+                    if (located.piece().isLegalMove(visibleBoard, located.row(), located.col(), row, col)) {
                         return true;
                     }
                 }
@@ -191,34 +211,4 @@ public final class Game {
         return false;
     }
 
-    private void addReturnedPieces(int owner, String descriptors, boolean[][] visibility) {
-        if (descriptors == null || descriptors.isEmpty()) return;
-        for (String descriptor : descriptors.split(";")) {
-            String[] fields = descriptor.split(",", -1);
-            if (fields.length != 4 || !fields[0].startsWith("P" + owner + "-")) {
-                throw new IllegalArgumentException("Peer returned an invalid piece descriptor.");
-            }
-            char initial = fields[1].charAt(0);
-            int row = Integer.parseInt(fields[2]);
-            int col = Integer.parseInt(fields[3]);
-            if (!Board.inBounds(row, col) || !visibility[row][col]) {
-                throw new IllegalArgumentException("Peer returned a piece outside the visibility map.");
-            }
-            Piece piece = Board.pieceFromDescriptor(owner, fields[0], initial);
-            visibleBoard.placePiece(row, col, piece);
-        }
-    }
-
-    private boolean[][] decodeBitmap(String bitmap) {
-        boolean[][] visibility = new boolean[Board.SIZE][Board.SIZE];
-        if (bitmap.length() != Board.SIZE * Board.SIZE) {
-            throw new IllegalArgumentException("Visibility bitmap must contain 100 binary digits.");
-        }
-        for (int row = 0; row < Board.SIZE; row++) {
-            for (int col = 0; col < Board.SIZE; col++) {
-                visibility[row][col] = bitmap.charAt(row * Board.SIZE + col) == '1';
-            }
-        }
-        return visibility;
-    }
 }

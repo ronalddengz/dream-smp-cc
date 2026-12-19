@@ -27,18 +27,34 @@ On macOS or Linux, launch four terminals with:
 bash run-four.sh
 ```
 
-Run the rule checks and a four-peer XML-RPC loopback integration check with `./run-tests.ps1`.
+To launch a player directly on macOS or Linux, use a colon between classpath entries:
+
+```sh
+java -cp 'lib/*:target/classes' fogchess.Main 1 --verbose
+```
+
+Run the rule checks, circuit check, and four-peer XML-RPC loopback check with `./run-tests.ps1` on Windows or `bash run-tests.sh` on macOS and Linux.
 
 The program starts its XML-RPC listener, retries connections to the other three configured players, then begins the fixed phase sequence. Enter moves with files `a` through `j` and ranks `1` through `10`, for example `d2-d3`. Pieces are displayed as player number plus initial (`1R`, `2P`); `..` is a visible empty square and `??` is hidden.
 
 Use `--config path` to load a different shared peer file. Use `--verbose` (or `-v`) to print connection attempts, phase transitions, bitmap sizes, local state summaries, and board fingerprints.
 
+## Code layout
+
+- `fogchess.Main` parses options, starts the local peer, and advances the game loop.
+- `fogchess.game` contains the board, piece rules, coordinates, phase schedule, and each process's private and rendered game state. The starting position is public; after startup, each process stores its own pieces and only its own clear visibility map.
+- `fogchess.net` loads peer endpoints, hosts the Apache XML-RPC listener, validates peer requests, and sends phase and capture messages.
+- `fogchess.smpc.VisibilityCircuit` builds the deterministic arithmetic circuit. `VisibilitySmpc` shares inputs, processes multiplication layers serially, reconstructs outputs for the active observer, and clears phase data afterward.
+- `src/test/java` contains standalone rule, circuit, and loopback network checks. The shell and PowerShell scripts compile with `javac` directly.
+
+At each visibility phase, owners send one Shamir share of each occupancy and identity bit to every peer; the observer also shares its per-source movement map. Peers perform the same circuit in the same layer order. The observer reconstructs the clear view from two output shares. Phase completion broadcasts only whether the game is over, while a capture RPC sends only the victim-owned piece ID to its owner.
+
 ## Board and turn rules
 
-Each edge has a back rank centered on columns or rows 3 through 6, leaving three empty squares at each end. In order along each edge are rook, king, queen, rook, with one pawn in front of each. Player 1 starts at the bottom facing up, Player 2 at the left facing right, Player 3 at the top facing down, and Player 4 at the right facing left. Players take turns 1 through 4. After each move, players 1 through 4 calculate visibility in order. A king capture eliminates that player's remaining pieces; the eliminated process stays online and submits an empty visibility bitmap. Check, checkmate, castling, pawn double moves, en passant, and promotion are not implemented.
+Each edge has a back rank centered on columns or rows 3 through 6, leaving three empty squares at each end. In order along each edge are rook, king, queen, rook, with one pawn in front of each. Player 1 starts at the bottom facing up, Player 2 at the left facing right, Player 3 at the top facing down, and Player 4 at the right facing left. Players take turns 1 through 4. After each move, players 1 through 4 calculate visibility in order. A king capture eliminates that player's remaining pieces; the eliminated process stays online and secret-shares empty occupancy and identity inputs. Check, checkmate, castling, pawn double moves, en passant, and promotion are not implemented.
 
-Each piece can produce a 10x10 visibility bitmap. During a visibility phase, the active player sends its bitmap to the other peers; each peer returns its own pieces located in visible squares, and the active player builds its rendered board from those replies. At the start of every move phase, all four players print their current rendered view. Pawns see their forward square and both forward diagonals, including empty squares. Sliding pieces stop at the first occupied square. The optional depth parameter limits ray visibility; the prototype uses depth 10. If a live player has no legal moves, that move phase is automatically passed.
+Each piece can produce a 10x10 visibility bitmap. During a visibility phase, all four players secret-share their occupancy and piece identity inputs. The observer also secret-shares its per-piece movement map. The peers evaluate the visibility formula with degree-one Shamir shares and BGW-style multiplication, including clear-ray blockers. Only the observer reconstructs the clear visibility map and visible piece identities, then builds its rendered board. At the start of every move phase, all four players print their current rendered view. Pawns see their forward square and both forward diagonals, including empty squares. Sliding pieces stop at the first occupied square. The optional depth parameter limits ray visibility; the prototype uses depth 10. If a live player has no legal moves, that move phase is automatically passed.
 
 ## Security boundary
 
-BGW and Shamir Secret Sharing are not implemented. The visibility phase deliberately sends each raw bitmap to the other three peers as a placeholder, without security. A move phase does not send move coordinates. This keeps the requested message boundary but means each process has only a local working copy and cannot synchronize remote piece movement or captures; legality and future visibility can therefore diverge after a remote move. The peer protocol is a scaffold for replacing these plaintext placeholder calculations with SMPC.
+This is a passive-security classroom demonstration, not a production cryptographic implementation. Input shares use the field `F_65521`; multiplication layers locally multiply shares, then use fresh degree-one reshares and degree reduction. The visible output is reconstructed by the observer from its own share and one peer's share. Other players retain shares. The circuit also reveals only a shared terminal bit to all peers, so they can close their connections when at most one king remains without learning who remains. Capture notices go only to the victim and contain the victim-owned piece ID, with no square or captor identity. Move coordinates are not sent. Peer traffic uses unauthenticated, unencrypted HTTP and the protocol assumes semi-honest participants; it does not protect against a player who sends malformed or deliberately misleading data. The fixed initial board is public and used to initialize each local view.

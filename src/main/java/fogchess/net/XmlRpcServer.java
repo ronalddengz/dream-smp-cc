@@ -13,10 +13,12 @@ final class XmlRpcServer implements AutoCloseable {
     private final PeerRpcHandler handler;
     private WebServer webServer;
 
+    /** Creates a server wrapper for one peer's request handler. */
     XmlRpcServer(PeerRpcHandler handler) {
         this.handler = handler;
     }
 
+    /** Binds the RPC handler to the requested local port and starts listening. */
     void start(int port) throws IOException, XmlRpcException {
         webServer = new WebServer(port);
         org.apache.xmlrpc.server.XmlRpcServer rpcServer = webServer.getXmlRpcServer();
@@ -28,6 +30,7 @@ final class XmlRpcServer implements AutoCloseable {
 
         PropertyHandlerMapping handlers = new PropertyHandlerMapping();
         handlers.setRequestProcessorFactoryFactory(new RequestProcessorFactoryFactory() {
+            /** Reuses the single handler while the server serializes computations. */
             @Override
             public RequestProcessorFactory getRequestProcessorFactory(Class handlerClass) {
                 return request -> handler;
@@ -38,6 +41,7 @@ final class XmlRpcServer implements AutoCloseable {
         webServer.start();
     }
 
+    /** Stops the listener if it has been started. */
     @Override
     public void close() {
         if (webServer != null) webServer.shutdown();

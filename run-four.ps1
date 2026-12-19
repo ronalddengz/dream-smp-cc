@@ -1,4 +1,5 @@
 $projectRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
+# Compile the project and open one PowerShell game process per player.
 $escapedRoot = $projectRoot.Replace("'", "''")
 
 Push-Location -LiteralPath $projectRoot

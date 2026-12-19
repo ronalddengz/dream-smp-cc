@@ -1,18 +1,22 @@
 package fogchess.game;
 
+/** Standalone checks for board setup, piece rules, and phase scheduling. */
 public final class GameRulesTest {
+    /** Prevents construction of this standalone test runner. */
     private GameRulesTest() {
     }
 
+    /** Runs all game-rule checks and reports any failure as an assertion error. */
     public static void main(String[] args) {
         testInitialBoardAndCoordinates();
         testPawnVisibilityAndMovement();
         testSlidingPieceBlockersAndKingMovement();
         testTwentyPhaseOrder();
-        testGameOverWaitsForVisibilityRound();
+        testGameOverUsesSharedTerminalFlag();
         System.out.println("GameRulesTest: all checks passed.");
     }
 
+    /** Checks the fixed starting layout and coordinate parsing. */
     private static void testInitialBoardAndCoordinates() {
         Board board = Board.initialPosition();
         for (int player = 1; player <= 4; player++) {
@@ -28,6 +32,7 @@ public final class GameRulesTest {
         check(new Coordinate(0, 9).notation().equals("j10"), "coordinates format back to chess notation");
     }
 
+    /** Checks pawn visibility and its forward and diagonal movement rules. */
     private static void testPawnVisibilityAndMovement() {
         Board board = Board.initialPosition();
         Piece pawn = board.pieceAt(8, 3);
@@ -41,6 +46,7 @@ public final class GameRulesTest {
         check(board.pieceAt(7, 3) == pawn && board.pieceAt(8, 3) == null, "board applies the pawn move");
     }
 
+    /** Checks ray blockers, capture squares, and king movement. */
     private static void testSlidingPieceBlockersAndKingMovement() {
         Board board = Board.initialPosition();
         Piece rook = board.pieceAt(9, 3);
@@ -60,6 +66,7 @@ public final class GameRulesTest {
         check(!king.isLegalMove(board, 9, 4, 7, 4), "king cannot move more than one square");
     }
 
+    /** Checks the complete 20-slot turn and visibility schedule. */
     private static void testTwentyPhaseOrder() {
         int[] actors = {1, 1, 2, 3, 4, 2, 1, 2, 3, 4, 3, 1, 2, 3, 4, 4, 1, 2, 3, 4};
         boolean[] moves = {true, false, false, false, false, true, false, false, false, false,
@@ -80,26 +87,20 @@ public final class GameRulesTest {
         check(remoteState.currentPhase().index() == 1, "duplicate completion does not advance twice");
     }
 
-    private static void testGameOverWaitsForVisibilityRound() {
+    /** Checks that only the shared terminal flag ends the local game loop. */
+    private static void testGameOverUsesSharedTerminalFlag() {
         GameState state = new GameState(1);
         state.eliminate(2);
         state.eliminate(3);
         state.eliminate(4);
-        state.recordVisibility(0, 1, "1".repeat(100));
-        state.recordVisibility(0, 2, "0".repeat(100));
-        state.recordVisibility(0, 3, "0".repeat(100));
-        state.recordVisibility(0, 4, "0".repeat(100));
+        state.recordVisibility(1, "1".repeat(100));
         check(state.aliveCount() == 1, "elimination state leaves one surviving player");
-        check(!state.isGameOver(), "game stays connected until the visibility cycle finishes");
-
-        while (state.currentPhase().index() < 19) {
-            state.completeLocalPhase(state.currentPhase());
-        }
-        check(!state.isGameOver(), "game remains active until the final phase is acknowledged");
-        state.completeLocalPhase(state.currentPhase());
-        check(state.isGameOver(), "game ends after the visibility round following elimination");
+        check(!state.isGameOver(), "local elimination knowledge does not decide global game over");
+        state.markGameOver();
+        check(state.isGameOver(), "the shared SMPC terminal flag ends the game");
     }
 
+    /** Throws an assertion error when a described condition is false. */
     private static void check(boolean condition, String description) {
         if (!condition) throw new AssertionError(description);
     }

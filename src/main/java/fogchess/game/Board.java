@@ -3,18 +3,22 @@ package fogchess.game;
 import java.util.ArrayList;
 import java.util.List;
 
+/** Mutable 10-by-10 piece grid used for private and rendered game views. */
 public final class Board {
     public static final int SIZE = 10;
     private final Piece[][] squares;
 
+    /** Creates an empty board. */
     public Board() {
         squares = new Piece[SIZE][SIZE];
     }
 
+    /** Creates a board view backed by the supplied square array. */
     private Board(Piece[][] squares) {
         this.squares = squares;
     }
 
+    /** Builds the public initial position containing all four players' pieces. */
     public static Board initialPosition() {
         Board board = new Board();
         PieceType[] backRank = {PieceType.ROOK, PieceType.KING, PieceType.QUEEN, PieceType.ROOK};
@@ -52,6 +56,20 @@ public final class Board {
         return board;
     }
 
+    /** Builds the private starting board containing only one player's pieces. */
+    public static Board initialPositionFor(int player) {
+        if (player < 1 || player > 4) {
+            throw new IllegalArgumentException("There are exactly four players.");
+        }
+        Board complete = initialPosition();
+        Board privateBoard = new Board();
+        for (LocatedPiece located : complete.piecesFor(player)) {
+            privateBoard.placePiece(located.row(), located.col(), located.piece());
+        }
+        return privateBoard;
+    }
+
+    /** Creates a piece instance for one of the configured back-rank types. */
     private static Piece createPiece(PieceType type, int player, String id) {
         return switch (type) {
             case ROOK -> new Rook(player, id);
@@ -60,6 +78,7 @@ public final class Board {
         };
     }
 
+    /** Recreates a visible piece from its public owner, ID, and display initial. */
     public static Piece pieceFromDescriptor(int player, String id, char initial) {
         return switch (initial) {
             case 'P' -> new Pawn(player, id);
@@ -72,6 +91,7 @@ public final class Board {
         };
     }
 
+    /** Places a piece on an empty in-bounds square. */
     public void placePiece(int row, int col, Piece piece) {
         if (!inBounds(row, col) || piece == null || squares[row][col] != null) {
             throw new IllegalArgumentException("Cannot place a piece on this square.");
@@ -79,10 +99,12 @@ public final class Board {
         squares[row][col] = piece;
     }
 
+    /** Returns the piece at a square, or {@code null} when it is empty or out of bounds. */
     public Piece pieceAt(int row, int col) {
         return inBounds(row, col) ? squares[row][col] : null;
     }
 
+    /** Makes a legal move and returns the captured piece, if any. */
     public Piece moveAndReturnCapture(int fromRow, int fromCol, int toRow, int toCol) {
         Piece moving = pieceAt(fromRow, fromCol);
         if (moving == null || !moving.isLegalMove(this, fromRow, fromCol, toRow, toCol)) {
@@ -97,6 +119,7 @@ public final class Board {
         return captured;
     }
 
+    /** Removes the first piece with this ID; repeated removals are harmless. */
     public void removePiece(String id) {
         for (int row = 0; row < SIZE; row++) {
             for (int col = 0; col < SIZE; col++) {
@@ -108,6 +131,23 @@ public final class Board {
         }
     }
 
+    /** Moves a known piece to an empty square without checking its chess movement rule. */
+    public boolean relocatePiece(String id, int toRow, int toCol) {
+        if (!inBounds(toRow, toCol) || squares[toRow][toCol] != null) return false;
+        for (int row = 0; row < SIZE; row++) {
+            for (int col = 0; col < SIZE; col++) {
+                Piece piece = squares[row][col];
+                if (piece != null && piece.id().equals(id)) {
+                    squares[row][col] = null;
+                    squares[toRow][toCol] = piece;
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** Removes every piece owned by the specified player. */
     public void removePlayer(int player) {
         for (int row = 0; row < SIZE; row++) {
             for (int col = 0; col < SIZE; col++) {
@@ -118,6 +158,7 @@ public final class Board {
         }
     }
 
+    /** Returns all pieces belonging to a player with their current coordinates. */
     public List<LocatedPiece> piecesFor(int player) {
         List<LocatedPiece> pieces = new ArrayList<>();
         for (int row = 0; row < SIZE; row++) {
@@ -131,6 +172,7 @@ public final class Board {
         return pieces;
     }
 
+    /** Unions each of a player's piece visibility maps at the requested ray depth. */
     public boolean[][] visibilityFor(int player, int depth) {
         boolean[][] union = new boolean[SIZE][SIZE];
         for (LocatedPiece located : piecesFor(player)) {
@@ -144,19 +186,7 @@ public final class Board {
         return union;
     }
 
-    /** Encodes only this player's own pieces that lie inside another player's mask. */
-    public String describePiecesInVisibility(int player, boolean[][] visibility) {
-        List<String> descriptors = new ArrayList<>();
-        for (LocatedPiece located : piecesFor(player)) {
-            if (visibility[located.row()][located.col()]) {
-                Piece piece = located.piece();
-                descriptors.add(piece.id() + "," + piece.initial() + ","
-                        + located.row() + "," + located.col());
-            }
-        }
-        return String.join(";", descriptors);
-    }
-
+    /** Copies only squares selected by the supplied visibility mask. */
     public Board visibleCopy(boolean[][] visibility) {
         Piece[][] copy = new Piece[SIZE][SIZE];
         for (int row = 0; row < SIZE; row++) {
@@ -169,6 +199,7 @@ public final class Board {
         return new Board(copy);
     }
 
+    /** Renders masked squares as {@code ??}; a {@code null} mask renders the full board. */
     public String render(boolean[][] visibility) {
         StringBuilder output = new StringBuilder("    a   b   c   d   e   f   g   h   i   j\n");
         for (int row = 0; row < SIZE; row++) {
@@ -187,6 +218,7 @@ public final class Board {
         return output.toString();
     }
 
+    /** Returns a compact, non-cryptographic fingerprint for debug logs. */
     public String fingerprint() {
         StringBuilder snapshot = new StringBuilder();
         for (int row = 0; row < SIZE; row++) {
@@ -198,13 +230,16 @@ public final class Board {
         return Integer.toHexString(snapshot.toString().hashCode());
     }
 
+    /** Reports whether a row and column identify a square on this board. */
     public static boolean inBounds(int row, int col) {
         return row >= 0 && row < SIZE && col >= 0 && col < SIZE;
     }
 
+    /** A piece together with its row and column. */
     public record LocatedPiece(int row, int col, Piece piece) {
     }
 
+    /** Piece types used in the four fixed starting back ranks. */
     private enum PieceType {
         ROOK("R"), KING("K"), QUEEN("Q");
 

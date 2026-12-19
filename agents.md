@@ -32,8 +32,7 @@ Each user maintains two seprate board states, their own board, and the board whi
 
 After a move, a player should communicate only that they have moved, and if they have taken a players piece, tell that player directly their piece was taken.
 
-Calculating board visibility is where the SMPC comes in. FOR NOW DO NOT IMPLEMENT THE SMPC. 
-Add a placehold which generates a visibilty bitmap with depth 10, and queries all other players that bitmap, with no security.
+Calculating board visibility is where the SMPC comes in. It is detailed below in the visbility calculation section.
 
 If all but one player is eliminated from the game, close all connections and end the game.
 

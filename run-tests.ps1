@@ -1,4 +1,5 @@
 $projectRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
+# Compile sources, then run rule, circuit, and four-peer protocol checks.
 Push-Location -LiteralPath $projectRoot
 try {
     New-Item -ItemType Directory -Force -Path "target/classes", "target/test-classes" | Out-Null
@@ -17,6 +18,8 @@ try {
     $testClasspath = "lib/*;target/classes;target/test-classes"
     java -ea -cp $testClasspath fogchess.game.GameRulesTest
     if ($LASTEXITCODE -ne 0) { throw "Game rules tests failed with exit code $LASTEXITCODE." }
+    java -ea -cp $testClasspath fogchess.smpc.VisibilityCircuitTest
+    if ($LASTEXITCODE -ne 0) { throw "Visibility circuit checks failed with exit code $LASTEXITCODE." }
     java -ea -cp $testClasspath fogchess.net.PeerNetworkTest
     if ($LASTEXITCODE -ne 0) { throw "Peer network integration test failed with exit code $LASTEXITCODE." }
 } finally {

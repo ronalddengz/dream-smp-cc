@@ -4,6 +4,7 @@ set -euo pipefail
 PROJECT_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 bash "$PROJECT_ROOT/compile.sh"
 
+# Opens one local game process in a new terminal window.
 launch_player() {
     local player="$1"
     local command

@@ -8,13 +8,15 @@ import fogchess.net.PlayerEndpoint;
 
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Map;
 import java.util.Scanner;
 
+/** Parses startup options and runs one player's command-line game loop. */
 public final class Main {
+    /** Prevents construction of the application entry-point class. */
     private Main() {
     }
 
+    /** Starts the XML-RPC peer, waits for the other players, and advances game phases. */
     public static void main(String[] args) {
         try {
             Arguments options = Arguments.parse(args);
@@ -58,15 +60,15 @@ public final class Main {
                             game.takeTurn(input);
                         }
                     } else {
-                        boolean[][] visibility = game.calculateVisibility();
-                        Map<Integer, String> returnedPieces = network.publishVisibility(
-                                phase, GameState.encodeBitmap(visibility));
-                        game.recordLocalVisibility(state.round(), visibility, returnedPieces);
-                        game.log("Published visibility bitmap for player " + options.playerNumber());
+                        var visibility = network.calculateVisibilitySmpc(phase);
+                        game.recordLocalVisibility(visibility);
+                        if (visibility.gameOver()) state.markGameOver();
+                        game.log("Reconstructed the SMPC visibility output for player " + options.playerNumber());
                     }
 
-                    network.broadcastPhaseEnded(phase);
+                    network.broadcastPhaseEnded(phase, state.isGameOver());
                     state.completeLocalPhase(phase);
+                    if (!phase.isMove()) network.clearVisibilitySession(phase);
                     game.log("Completed " + phase.description() + "; next phase is "
                             + state.currentPhase().description());
                     game.log(game.debugState());
@@ -84,6 +86,7 @@ public final class Main {
         }
     }
 
+    /** Checks whether help was requested so its usage output is not followed by an error. */
     private static boolean containsHelp(String[] args) {
         for (String arg : args) {
             if ("--help".equals(arg) || "-h".equals(arg)) {
@@ -93,7 +96,9 @@ public final class Main {
         return false;
     }
 
+    /** Parsed command-line settings for one process. */
     private record Arguments(int playerNumber, boolean verbose, Path configPath) {
+        /** Parses the player number, verbosity option, and optional config path. */
         private static Arguments parse(String[] args) {
             int player = -1;
             boolean verbose = false;
@@ -125,8 +130,9 @@ public final class Main {
             return new Arguments(player, verbose, config);
         }
 
+        /** Prints the supported command-line syntax. */
         private static void printUsage() {
-            System.out.println("Usage: java -cp \"lib/*;target/classes\" fogchess.Main <player 1-4> [--verbose] [--config path]");
+            System.out.println("Usage: java -cp <classpath> fogchess.Main <player 1-4> [--verbose] [--config path]");
         }
     }
 }
